@@ -1,5 +1,12 @@
 # Librería de login: propuesta de diseño
 
+> **Estado de fase 1:** el [contrato público en revisión](contrato-publico-login.md)
+> recoge las decisiones actuales. En particular, `logout` queda bloqueada
+> hasta la decisión de arquitectura; el
+> [contrato propuesto para WCS](contrato-wcs-login.md) requiere aplicación y
+> aceptación por WCS y KC. Las referencias a logout de este documento
+> describen el comportamiento deseado, no una implementación aprobada.
+
 ## 0. Resumen
 
 Proponemos una librería de login en TypeScript, sin dependencias de framework, que el equipo de login construye y mantiene y que consumen todas las aplicaciones de iberia.com que trabajan con la sesión del cliente. Tiene dos piezas:
@@ -249,7 +256,7 @@ Paquetes publicados (nombres orientativos): `@iberia/login-tool` (núcleo) y `@i
 | `sessionNeedsRefresh()` | Saber si hay que renovar antes de llamar a backend |
 | `refreshSession()` | Renovar la sesión |
 | `refreshSessionIfNeeded()` | Renovar solo si hace falta |
-| `logout(options?)` | Cerrar la sesión |
+| `logout(options?)` | Pendiente de decisión de arquitectura; aún no se exporta |
 | `getSessionHeaders(options?)` | Cabeceras de sesión para una petición a backend |
 | `getLoginURL(options?)` | URL de la página de login |
 | `getRegisterURL(options?)` | URL de la página de registro |
@@ -344,34 +351,22 @@ const res = await fetch(url, { headers: { ...(await getSessionHeaders()) } });
 ### 5.7 `logout(options?)`
 
 ```ts
-// Opción B (POST en segundo plano): versión provisional
-function logout(): Promise<void>;
-// Opción A (navegación a KC)
-function logout(options?: { returnUrl?: string }): Promise<never>; // no vuelve: la página navega
+// TODO(architecture): elegir navegación o POST en segundo plano.
+// La firma y la implementación de logout quedan bloqueadas hasta entonces.
 ```
 
-**Qué hace.** Si hay sesión, primero borra siempre los tokens en local, avisa a las demás pestañas (`LOGOUT` en `ib-idt-channel`) y emite el evento de cierre de sesión. Después llama a KC para cerrar allí la sesión, con los tokens que ha leído antes de borrarlos. Cómo se cierra en KC depende de la decisión de arquitectura pendiente (9): por navegación (A) o con un `POST` en segundo plano (B). En los dos casos el token de Salesforce lo revoca backend al recibir el logout de KC; el front deja de revocarlo.
+**Comportamiento deseado, pendiente de decisión.** Si hay sesión, debe cerrarla en KC, borrar los tokens locales y avisar a las demás pestañas (`LOGOUT` en `ib-idt-channel`). El orden y la firma dependen de si KC cierra por navegación (A) o por `POST` en segundo plano (B). En los dos casos el token de Salesforce lo revocaría backend al recibir el logout de KC.
 
-**Versión provisional.** La decisión entre A y B sigue abierta. Mientras tanto se implementa la opción B, y la firma de `logout()` puede cambiar antes de la 1.0.0.
+**Bloqueo.** No implementar ni exportar una función provisional. Dejar un comentario de decisión pendiente en el punto previsto de implementación y cerrar el contrato con arquitectura antes de habilitarla.
 
-**Si falla la llamada a KC** (opción B). `logout()` no rechaza, sea cual sea el motivo: la sesión ya está cerrada en local. Si es por `INVALID_CONFIG` (5.12), escribe además un `console.error` (5.14), porque la sesión sigue abierta en KC.
+El tratamiento de un fallo de KC y del caso sin sesión se concretará junto con esa decisión; no deben suponerse equivalentes entre A y B.
 
-**Si no hay sesión** (5.2). Borra los restos de cookies de Iberia Club que pueda haber y termina: no publica `LOGOUT`, no emite el evento y no llama a KC. Al recibir `LOGOUT`, IBCommons borra también los tokens de On Business, así que publicarlo sin una sesión de Iberia Club desconectaría a esos usuarios.
+**Restricción conocida.** Publicar `LOGOUT` sin una sesión de Iberia Club podría desconectar a usuarios On Business, porque IBCommons escucha ese aviso. Debe cubrirse cuando se implemente.
 
 **Qué sustituye (ejemplos).** `IbCAuthService.revokeNecessaryToken` (rama KC), `IbCTokenUtilsService.deleteLoggedTokens`, la parte de cookies de `IbCUserUtilsService.logout` e `IbCUserStoreCommunicationService.emitLogOut`.
 
-```ts
-// Opción B: la página sigue cargada
-await logout();
-store.clear();
-router.navigate(['/']);
-
-// Opción A: lo que haya que hacer, antes de llamar
-store.clear();
-await logout({ returnUrl: location.origin });
-```
-
-Con la opción A, cada equipo debe revisar qué encadena hoy después del logout (limpiar store, datalayer, redirigir) y moverlo antes de la llamada o a la carga de la página de vuelta.
+Cada equipo deberá revisar lo que hoy encadena tras el logout (limpiar store,
+datalayer, redirigir) cuando se elija la opción A o B.
 
 ### 5.8 `getSessionHeaders(options?)`
 
@@ -401,10 +396,11 @@ const { Authorization, 'X-Salesforce-Token': sf } = await getSessionHeaders({ sa
 ### 5.9 `getLoginURL(options?)`
 
 ```ts
-function getLoginURL(options?: { returnUrl?: string }): Promise<string>;
+type LoginLayout = 'header' | 'bki' | 'mmb';
+function getLoginURL(options?: { returnUrl?: string; layout?: LoginLayout }): Promise<string>;
 ```
 
-**Qué hace.** Devuelve la URL de entrada al login (`/integration/ibclub/login/?step=initLogin`) sobre el origen actual, con la URL de retorno. Esa URL lleva a la plantilla de login de KC (mercado e idioma se leen de una cookie), y al terminar el usuario vuelve a la pantalla gris de WCS. La navegación la hace el consumidor, con su router o con `window.location`.
+**Qué hace (contrato propuesto).** Devuelve la URL de entrada al login (`/integration/ibclub/login/?step=initLogin`) sobre el origen actual. Traduce `returnUrl` al parámetro `referralURL` y `layout` al parámetro homónimo de WCS. WCS conserva la URL de retorno junto al intento PKCE y reenvía `layout` a KC como `lim_layout`. Estas dos últimas partes requieren el cambio del [contrato de WCS](contrato-wcs-login.md). La navegación la hace el consumidor, con su router o con `window.location`.
 
 **Validación.** `options` y `returnUrl` se comprueban según 5.14. Si `returnUrl` no es válida, la URL sale sin retorno.
 
@@ -420,7 +416,7 @@ window.location.href = await getLoginURL({ returnUrl: location.href });
 function getRegisterURL(options?: { returnUrl?: string }): Promise<string>;
 ```
 
-**Qué hace.** Igual que `getLoginURL`, con `step=initRegister`.
+**Qué hace (contrato propuesto).** Igual que `getLoginURL`, con `step=initRegister`. La URL de retorno sigue el [contrato de WCS](contrato-wcs-login.md).
 
 **Validación.** La misma que `getLoginURL` (5.14).
 
@@ -458,7 +454,7 @@ Qué hace cada función:
 - `getSessionInfo` y `getSessionHeaders` refrescan si hay sesión pero falta el token de acceso, y **tampoco rechazan si ese refresco falla** con `REFRESH_FAILED` o `NO_SESSION`: devuelven `{ logged: false }` (`getSessionInfo`) o un objeto vacío (`getSessionHeaders`). La única excepción es `INVALID_CONFIG`: en ese caso rechazan, porque la sesión sigue abierta y responder que no la hay sería falso.
 - `refreshSession` y `refreshSessionIfNeeded` rechazan con `INVALID_CONFIG`, `NO_SESSION` o `REFRESH_FAILED`. Con `REFRESH_FAILED`, la librería ya ha cerrado la sesión en local y emitido el evento antes de rechazar. Si no hay sesión al llamarla, `refreshSessionIfNeeded` no rechaza: no hay nada que renovar.
 - Si `refreshSession`, `refreshSessionIfNeeded`, `getSessionInfo` o `getSessionHeaders` no encuentran sesión y el último estado conocido era con sesión (por ejemplo, porque el token de refresco ha caducado con la página abierta), la librería emite `{ logged: false }` una sola vez (6.2, regla 8). Lo que devuelve o rechaza cada función no cambia.
-- `logout` no rechaza si falla la llamada a KC: la sesión ya se ha cerrado en local. Si es por `INVALID_CONFIG`, escribe un `console.error` (5.7).
+- `logout` está bloqueada; su comportamiento ante errores se definirá al cerrar la decisión de arquitectura (5.7).
 - Un fallo en un callback del contrato de eventos no afecta a los demás suscriptores ni a la librería: se captura y se registra en consola.
 
 ### 5.13 Ejemplo: interceptor de Angular sobre la API
@@ -523,9 +519,9 @@ Una propiedad opcional con valor `undefined` es válida y no avisa.
 
 **Formato de los avisos.** `[login-tool] función: mensaje`. Cada aviso distinto sale una vez por copia de la librería y carga de página: no hay registro global, así que con varias copias en la página (4.2) puede repetirse. Ni los avisos ni los errores incluyen el valor recibido, que podría contener datos sensibles.
 
-Los `console.error` por `INVALID_CONFIG` de `logout()` (5.7) y del refresco previo a emitir (6.2, regla 7) siguen el mismo formato y la misma regla. En el segundo caso, la función que se indica es `onSessionChange`.
+El `console.error` por `INVALID_CONFIG` del refresco previo a emitir (6.2, regla 7) sigue el mismo formato y la misma regla; la función que se indica es `onSessionChange`.
 
-**`window.env.auth`.** Debe cumplir lo mismo que `kcUrl`. Se comprueba al usarla, no al cargar la librería. Si falta o no es válida y no se ha configurado `kcUrl`, las funciones que necesitan la URL de KC rechazan con un `LoginError` con `code: 'INVALID_CONFIG'`, salvo `logout()`, que no rechaza (5.12).
+**`window.env.auth`.** Debe cumplir lo mismo que `kcUrl`. Se comprueba al usarla, no al cargar la librería. Si falta o no es válida y no se ha configurado `kcUrl`, las funciones implementadas que necesitan la URL de KC rechazan con un `LoginError` con `code: 'INVALID_CONFIG'` (5.12).
 
 **Fallos de refresco.** No son errores de parámetros y siguen lo descrito en 5.12.
 
@@ -562,7 +558,7 @@ function onSessionChange(callback: (session: SessionInfo) => void): () => void;
 | Evento | Cuándo se emite | Qué recibe el callback |
 |---|---|---|
 | Inicio de sesión | El usuario inicia sesión en esta pestaña (iframe o página completa de vuelta) o en otra | `{ logged: true, frequentFlyer, tierLevel, expiresAt }` |
-| Cierre de sesión | El usuario cierra sesión con `logout()` en esta u otra pestaña, o desde una pantalla de WCS | `{ logged: false }` |
+| Cierre de sesión | Una pantalla de WCS cierra sesión, o una función detecta que la sesión ha desaparecido. Se añadirá `logout()` cuando se implemente | `{ logged: false }` |
 | Sesión perdida | Un refresco falla con `REFRESH_FAILED` y la librería cierra la sesión en local (salvo en el caso de la regla 7), o una función no encuentra la sesión que había (regla 8) | `{ logged: false }` |
 
 **Reglas del contrato.**
@@ -599,7 +595,7 @@ unsubscribe();
 |---|---|
 | Pantalla gris de WCS, al volver del login (iframe o página completa) | `IBPLUS_LOGIN` (contenido ignorado) |
 | Pantallas de WCS que cierran sesión | `LOGOUT` |
-| `logout()` con sesión y cierre local de la librería, en cualquier pestaña | `LOGOUT` |
+| Futuro `logout()` de la librería, una vez decidido e implementado | `LOGOUT` |
 | Una función no encuentra la sesión que había (regla 8) | Ninguno: se detecta al leer el almacenamiento, solo en esa pestaña |
 | La pestaña recupera el foco | Relectura de seguridad, para navegadores sin `BroadcastChannel` o mensajes perdidos |
 
@@ -632,19 +628,21 @@ unsubscribe();
 | Atributo | Valores | Hoy |
 |---|---|---|
 | `variant` | `header` / `embedded` | `ibUiLoginIframe` / `ibUiLoginReusableIframeComponent` |
-| `context` | Flujo de la página: `BKI`, `MMB_CKI`, `BKI_RG`… | Se traduce a un `expid` y por tanto a una plantilla distinta. Cómo se pasa a WCS está por definir (9) |
-| `return-url` | URL a la que volver en login a página completa (opcional) | `ib-identity-stateReferral` |
+| `context` | `BKI` o `MMB_CKI` | El componente traduce `BKI` a `bki` y `MMB_CKI` a `mmb`; `variant="header"` usa `layout=header`. En el primer desarrollo Payments usa `context="BKI"` también tras el registro; no se incluye una variante `BKI_RG`. WCS reenvía `layout` como `lim_layout` a KC |
+| `return-url` | No se ofrece en el componente inicial | `getLoginURL({ returnUrl })` cubre el login a página completa; el retorno del iframe necesita un contrato propio con WCS |
 
 ### 7.4 Eventos que escucha (de WCS, internamente)
 
 | Evento | Origen | Qué hace el componente |
 |---|---|---|
-| `IDENTITY_LOGIN_FAILURE` | Pantalla gris de WCS, emitido sobre `window.parent` | Emite `ib-login-error` con el motivo y recarga el iframe |
+| `IDENTITY_LOGIN_FAILURE` | Pantalla gris de WCS, emitido sobre `window.parent` con el `flowId` recibido | El componente del intento correspondiente emite `ib-login-error` y recarga el iframe con un `flowId` nuevo |
 | `IBPLUS_LOGIN` / `LOGOUT` en `ib-idt-channel` | WCS | Nada: los recoge el núcleo y los convierte en el contrato de eventos (6.2) |
 
 No escucha `IDENTITY_LOGIN_ONPAGE` ni los mensajes de altura, igual que IBCommons hoy. La plantilla de KC no tiene que enviar nada a la página.
 
-Los eventos sobre `window.parent` no dicen de qué iframe vienen: si hay dos componentes en la página, un error lo reciben los dos, como ocurre hoy. Como mejora opcional, WCS podría emitirlo sobre su propio elemento iframe (`window.frameElement.dispatchEvent(...)`). No se pide para la salida.
+El [contrato propuesto para WCS](contrato-wcs-login.md) añade un `flowId`
+opaco al inicio del login embebido y al detalle del resultado. Así cada
+componente identifica sus errores sin reaccionar a los de otro iframe.
 
 ### 7.5 Eventos que emite (hacia la aplicación)
 
@@ -724,15 +722,15 @@ Por eso la convivencia se plantea como una situación transitoria. Los riesgos d
 | # | Tema | Con quién | Afecta a |
 |---|---|---|---|
 | 1 | Viabilidad de Backstage, publicación en CodeArtifact y lectura para todos los equipos | Equipo de Luis Martínez Page | Sección 2 |
-| 2 | Logout por navegación (A) o `POST` en segundo plano (B). Mientras se decide, se implementa B como versión provisional | Arquitectura | Firma de `logout()`, que puede cambiar antes de la 1.0.0 (5.7) |
+| 2 | Logout por navegación (A) o `POST` en segundo plano (B). La función queda bloqueada hasta decidir | Arquitectura | Firma, implementación y publicación de `logout()` (5.7) |
 | 3 | Guardar el `id_token` (solo con la opción A) | WCS, backend | `StoredTokens`, cookies |
 | 4 | URLs de vuelta del logout registradas en KC (solo con la opción A) | Backend | `logout({ returnUrl })` |
 | 5 | Incluir el rol `ROLE_IBCARD_*` en el token nuevo | Backend | `tierLevel` |
 | 6 | Mantener `sub` como número de socio y los roles funcionales en el token | Backend | Servicios que los lean (no la librería) |
-| 7 | Cómo se indica a WCS el tipo de iframe y el flujo | WCS | `<ib-login-frame>` |
+| 7 | Aplicar `referralURL`, `layout`, `flowId` y estado PKCE por intento según el contrato de WCS; verificar que KC desplegado admite `header`, `bki` y `mmb`. Payments usa `bki` tras el registro en el primer desarrollo | WCS, Payments y KC | `getLoginURL` y `<ib-login-frame>` |
 | 8 | `client_id` igual en INT, PRE y PRO | Backend | Configuración interna |
 | 9 | Orígenes permitidos en el cliente de KC (CORS) para el refresco | Backend | `refreshSession` |
-| 10 | Navegadores mínimos soportados por iberia.com | Front / arquitectura | `target` de compilación, Web Locks |
+| 10 | Validar el paquete en IBMenus (Angular 13), el consumidor con el build más antiguo. La política provisional de navegadores es «últimas 3 versiones»; Web Locks es compatible con esa matriz en HTTPS | Front / arquitectura | `target` de compilación y prueba de integración |
 | 11 | Si KC invalida el token de refresco anterior al refrescar | Backend | Importancia del refresco único entre copias (4.2) |
 
 ## 10. Glosario

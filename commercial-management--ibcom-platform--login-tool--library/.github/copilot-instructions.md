@@ -1,6 +1,6 @@
 # Instrucciones del repositorio
 
-La fuente de verdad del diseño es [docs/diseno-libreria-login.md](../docs/diseno-libreria-login.md). Si una tarea lo contradice, avisar antes de seguir.
+La propuesta de diseño está en [docs/diseno-libreria-login.md](../docs/diseno-libreria-login.md). El contrato público de fase 1 se revisa en [docs/contrato-publico-login.md](../docs/contrato-publico-login.md); sus puntos marcados como pendientes no deben darse por confirmados. Si una tarea contradice una decisión confirmada, avisar antes de seguir.
 
 ## Qué es
 
@@ -19,7 +19,7 @@ La fuente de verdad del diseño es [docs/diseno-libreria-login.md](../docs/disen
 - `components/`: Web Component.
 - `utils/`: utilidades internas. Cualquier capa puede importarla; ella no importa de ninguna.
 - Un único fichero, `src/composition.ts`, crea las implementaciones y se las pasa al núcleo.
-- `src/index.ts` exporta la API desde `api/` y `configure` directamente desde `config/`.
+- `src/index.ts` exporta la API desde `api/`; `configure` llega a través de `composition.ts` para respetar las dependencias entre capas.
 
 ## Reglas de código
 
@@ -58,7 +58,7 @@ Formato de los avisos: `[login-tool] función: mensaje`. Cada aviso distinto sal
 No implementarlo aunque parezca útil:
 
 - Interceptores HTTP, reintentos, navegación, zonas restringidas y store de usuario.
-- Logout por navegación, hasta que arquitectura decida. Sí se implementa el logout con `POST` en segundo plano, como versión provisional y aislado en su propio fichero.
+- Logout: firma, implementación y publicación bloqueadas hasta que arquitectura decida entre navegación y `POST` en segundo plano. Dejar un comentario de decisión pendiente en el punto previsto de implementación; no crear un logout provisional.
 - Token anónimo, On Business, IB Zero, soft login y perfil del cliente.
 - No leer ni borrar las cookies `IBERIACOM_SSO_ONB_*`.
 - No escribir claves heredadas: `userLogged`, `loggedToken`, `refreshToken` ni `customerData`.

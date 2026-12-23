@@ -278,7 +278,7 @@ Un componente Angular solo funciona en Angular; uno de React solo en React. Los 
 |---|---|
 | Origen del iframe | La página de login de WCS (`getLoginURL()`), en el mismo origen. Mercado e idioma no se pasan: WCS los lee de una cookie. |
 | `variant` | `header` (hoy `ibUiLoginIframe`) o `embedded` (hoy `ibUiLoginReusableIframeComponent`). |
-| `context` | Flujo de la página (hoy `BKI`, `MMB_CKI`, `BKI_RG`, que se traducen a un `expid` y por tanto a una plantilla distinta). WCS necesita saber el tipo de iframe; cómo se le indica está por definir (pregunta abierta 6). |
+| `context` | En el primer desarrollo: `BKI` o `MMB_CKI`, traducidos a `layout=bki` y `layout=mmb`. Payments usa `BKI` en la confirmación del pedido posterior al registro. El `BKI_RG` heredado queda fuera del contrato inicial. |
 | Eventos | `ib-login-error` (con el motivo: `parental-control`, `general`…). No hay evento de "procesando": la página de retorno ya muestra su pantalla de carga dentro del iframe. |
 | Altura y tamaño | No se negocian. La plantilla de KC se adapta al espacio disponible; el tamaño lo fija el contenedor con CSS. Desaparecen los mensajes de altura y el envío de tamaño de `CommonsUtilService.isMobile()`. |
 | Login correcto | Lo notifica el núcleo por `onSessionChange`, no el componente (ver sección 5). |
@@ -340,7 +340,7 @@ Leyenda de la columna "Destino":
 | Pieza | Fichero | Qué hace hoy | Destino |
 |---|---|---|---|
 | `ibUiLoginIframe` (AngularJS) | `ui-components/ib-ui-login-iframe/` | Iframe de cabecera (`expid_2`). Escucha `IDENTITY_LOGIN_*` y mensajes de altura; tras el éxito llama a `checkCustomerStatus()` y `afterLogin`. | **Componente** (`variant="header"`) |
-| `ibUiLoginReusableIframeComponent` (AngularJS) | `ui-components/ib-ui-login-reusable-iframe/` | Iframe en página (`BKI`→3, `MMB_CKI`→4, `BKI_RG`→5). Altura, aviso de carga, `loginOnRRSS`. | **Componente** (`variant="embedded"`) |
+| `ibUiLoginReusableIframeComponent` (AngularJS) | `ui-components/ib-ui-login-reusable-iframe/` | Iframe en página (`BKI`→3, `MMB_CKI`→4, `BKI_RG`→5). Payments monta `BKI_RG` en la confirmación del pedido cuando `isRegisterSuccesfull`. Altura, aviso de carga, `loginOnRRSS`. | **Componente** (`variant="embedded"`) |
 | Aviso de tamaño al iframe | `utils/ib-commons-utils-service.ts:96-121` | En cada `resize` envía `ibLoginSizeDesktop/SM/XS` con destino `'*'`. | **No portar** (la plantilla de KC se adapta) |
 | `getSalesforceUrl`, `getSFClientId` | `utils/ib-salesforce-utils.ts` | URL y client id de Salesforce por host. | **No portar**. La URL de KC sale de la configuración de entorno de cada aplicación (`window.env.auth`, sobrescribible con `configure`); la ruta del realm y el `client_id` son constantes **Internas** (3.2) |
 | `RedirectionService.redirectToLoginPage` | `utils/ib-commons-redirection.service.ts:31` | Escribe `ib-identity-stateReferral` en `sessionStorage` y navega directo a Salesforce, sin pasar por la página de entrada de WCS. | **API: `getLoginURL`** (página de login de WCS, `?step=initLogin`) + navegación **Consumidor** |
@@ -526,7 +526,7 @@ En las tres aplicaciones, el componente de pago recibe el token de sesión y el 
    - **Volver siempre a una URL fija, como la home.** Es más simple y seguro de configurar, pero el usuario pierde la página en la que estaba.
 4. **Contenido del token.** El token nuevo de ejemplo no trae el tier (`ROLE_IBCARD_*`), cambia `sub` por el id interno de KC y no lleva los roles funcionales del token actual. ¿Puede backend añadir el rol de tarjeta, mantener `sub` como número de socio y mantener los roles funcionales? Detalle en 3.7.
 5. **Duración de la sesión.** Pendiente de definir: cuánto duran el token de acceso y el de refresco de KC, y por tanto cuánto tiempo sin actividad aguanta la sesión. Referencia actual en PRE: 20 minutos el de acceso y 8 horas el de refresco. No cambia la API, pero sí cuándo `sessionNeedsRefresh()` devuelve `true` y cuándo el usuario queda desconectado. Conviene tenerlo antes de que negocio valide la desaparición del soft login.
-6. **Tipo de iframe en la página de login (WCS).** ¿Cómo se indica si se abre en cabecera o en página, y el flujo (`BKI`, `MMB_CKI`, `BKI_RG`, hoy `expid` 3, 4 y 5)? Define los atributos del componente y las opciones de `getLoginURL`.
+6. **Tipo de iframe en la página de login (WCS).** El [contrato de WCS](contrato-wcs-login.md) propone `layout=header`, `layout=bki` y `layout=mmb` para cabecera, BKI y MMB/CKI. Payments usa hoy `flow=BKI_RG` en un iframe tras un registro correcto; en el primer desarrollo migrará ese punto a `context=BKI` y `layout=bki`, sin variante `BKI_RG` propia.
 
 ## 11. Cosas a no arrastrar
 
