@@ -1,0 +1,20 @@
+name: Backstage TechDocs
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/**"
+      - "docs/**"
+      - mkdocs.yml
+
+jobs:
+  publish-techdocs-site:
+    name: TechDocs
+    uses: Iberia-Ent/software-engineering--platform--workflow--techdocs/.github/workflows/backstage-techdocs.yml@v1.0
+    with:
+      backstage-entity-name: ibcom-platform.login-tool
+    secrets: inherit
